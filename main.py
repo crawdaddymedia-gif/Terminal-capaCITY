@@ -1,6 +1,10 @@
-# Terminal capaCITY - step 1
+# Terminal capaCITY
 # Trying to match my mockup: title, skyline, three stat cards,
 # CITY ONLINE and a Simulate load button.
+
+import sys
+
+VERSION = "0.2.0"
 
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -86,9 +90,9 @@ class TerminalCapaCity(App):
         ("l", "simulate", "Simulate load"),
     ]
 
-    def __init__(self):
+    def __init__(self, simulated=False):
         super().__init__()
-        self.simulated = False
+        self.simulated = simulated
         self.tick = 0
         self.data = None
 
@@ -180,4 +184,11 @@ class TerminalCapaCity(App):
 
 
 if __name__ == "__main__":
-    TerminalCapaCity().run()
+    if "--version" in sys.argv:
+        print("Terminal capaCITY", VERSION)
+    elif "--help" in sys.argv:
+        print("Terminal capaCITY", VERSION)
+        print("Usage: terminal-capacity [--demo] [--version]")
+        print("Press l for simulated data, q to quit.")
+    else:
+        TerminalCapaCity(simulated="--demo" in sys.argv).run()

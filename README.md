@@ -22,11 +22,22 @@ python main.py
 ```
 
 Press `l` or click Simulate load to switch between fake and live data.
-Press `q` to quit.
+Press `q` to quit. You can also start in fake mode with `python main.py --demo`.
+
+## Build the Mac binary
+
+```bash
+./build_mac.sh
+./dist/terminal-capacity
+```
+
+That uses PyInstaller and makes one file, `dist/terminal-capacity`.
+Built on my M1, so it is an arm64 binary for Apple Silicon Macs.
+The binary is not committed to GitHub, `dist/` is in .gitignore.
 
 ## Next steps
 
 - [x] Step 1: city screen that matches the mockup
-- [ ] Step 2: package it as a Mac binary
+- [x] Step 2: package it as a Mac binary
 - [ ] Step 3: construction cranes for new apps, power outages for apps that quit
 - [ ] Step 4: click a building to see the app details
