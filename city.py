@@ -8,15 +8,23 @@ import time
 import psutil
 from rich.text import Text
 
-# colors from the mockup
-BUILDING_BG = "#0a2a2c"
-MINT = "#63f2b3"
-TEAL = "#1f9d8a"
-DARK_WINDOW = "#1c4a46"
-GRAY = "#7d8b96"
-BLUE = "#38bdf8"
-AMBER = "#fbbf24"
-ROSE = "#fb7185"
+# colors from the mockup, plus a daylight version of the same city
+NIGHT = {
+    "building_bg": "#0a2a2c", "selected_bg": "#11453f",
+    "accent": "#63f2b3", "lit": "#63f2b3", "teal": "#1f9d8a",
+    "dark_window": "#1c4a46", "gray": "#7d8b96", "blue": "#38bdf8",
+    "amber": "#fbbf24", "rose": "#fb7185", "label": "#c8f7e3",
+    "street": "#155e63", "cloud": "#7d8b96", "sun": "#fbbf24",
+    "plane": "#c8f7e3",
+}
+DAY = {
+    "building_bg": "#eaf6fb", "selected_bg": "#bfe9d8",
+    "accent": "#0b9d6c", "lit": "#f59e0b", "teal": "#2a7f9e",
+    "dark_window": "#b9d9e6", "gray": "#5b7a86", "blue": "#0369a1",
+    "amber": "#d97706", "rose": "#e11d48", "label": "#12303a",
+    "street": "#7fc4dd", "cloud": "#ffffff", "sun": "#f59e0b",
+    "plane": "#12303a",
+}
 
 # I have to remember the last readings or I cannot work out
 # cpu percent per app or network speed. First reading is always junk.
@@ -97,9 +105,13 @@ def get_live_data():
             name = clean_app_name(info["exe"], info["name"])
 
             if name not in apps:
-                apps[name] = {"name": name, "memory": 0, "cpu": 0}
+                apps[name] = {
+                    "name": name, "memory": 0, "cpu": 0,
+                    "processes": 0, "path": info["exe"] or "",
+                }
             apps[name]["memory"] += memory
             apps[name]["cpu"] += max(0, cpu)
+            apps[name]["processes"] += 1
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
 
@@ -144,22 +156,25 @@ def get_fake_data(tick):
     cycle = seconds % 45
 
     names = [
-        ("Browser", 2400, 34), ("Editor", 1500, 20), ("Docker", 1150, 14),
-        ("Music", 620, 8), ("Term", 470, 11), ("Mail", 390, 3),
-        ("Finder", 300, 2), ("Notes", 210, 1),
+        ("Browser", 2400, 34, 14), ("Editor", 1500, 20, 6),
+        ("Docker", 1150, 14, 9), ("Music", 620, 8, 3),
+        ("Term", 470, 11, 4), ("Mail", 390, 3, 2),
+        ("Finder", 300, 2, 1), ("Notes", 210, 1, 1),
     ]
     if 8 <= cycle < 28:
-        names.append(("Photos", 760, 6))   # shows up, later quits
+        names.append(("Photos", 760, 6, 3))   # shows up, later quits
     if cycle < 16 or cycle >= 36:
-        names.append(("Chat", 540, 5))     # quits, later comes back
+        names.append(("Chat", 540, 5, 4))     # quits, later comes back
 
     apps = []
-    for i, (name, memory_mb, cpu) in enumerate(names):
+    for i, (name, memory_mb, cpu, processes) in enumerate(names):
         wobble = 1 + 0.07 * math.sin(tick / 5 + i)
         apps.append({
             "name": name,
             "memory": int(memory_mb * 1024 * 1024 * wobble),
             "cpu": max(0, cpu + 10 * math.sin(tick / 4 + i)),
+            "processes": processes,
+            "path": f"/Applications/{name}.app",
         })
     apps.sort(key=lambda app: app["memory"], reverse=True)
 
@@ -169,8 +184,8 @@ def get_fake_data(tick):
         "ram": 48 + 5 * math.sin(tick / 11),
         "ram_used": int(7.7 * 1024 * 1024 * 1024),
         "ram_total": 16 * 1024 * 1024 * 1024,
-        "net_down": 12000 + 900000 * max(0, math.sin(tick / 6)),
-        "net_up": 5000 + 200000 * max(0, math.sin(tick / 7)),
+        "net_down": 90000 + 900000 * max(0, math.sin(tick / 6)),
+        "net_up": 40000 + 250000 * max(0, math.sin(tick / 7)),
         "apps": apps,
         "processes": 342,
         "weather": weather_from_cpu(cpu),
@@ -245,47 +260,87 @@ class CityEvents:
         return display
 
 
-def traffic_line(width, rate, tick, direction):
-    # little dashes like the mockup. blue goes right, amber goes left.
+def traffic_line(width, rate, tick, direction, colors):
+    # little cars with a headlight. blue goes right, amber goes left.
     chars = [" "] * width
     if rate > 1000:
-        count = max(1, min(12, round(math.log2(rate / 1024))))
-        spacing = max(8, width // count)
+        count = max(3, min(12, round(math.log2(rate / 1024))))
+        count = min(count, max(1, width // 9))
+        spacing = max(9, width // count)
         offset = (tick * direction) % spacing
+        car = "▬▬▶" if direction > 0 else "◀▬▬"
         for i in range(count):
             x = (offset + i * spacing) % width
-            if x + 1 < width:
-                chars[x] = "━"
-                chars[x + 1] = "━"
-    color = BLUE if direction > 0 else AMBER
-    return Text("".join(chars), style=color)
+            if x + 2 < width:
+                chars[x] = car[0]
+                chars[x + 1] = car[1]
+                chars[x + 2] = car[2]
+    color = colors["blue"] if direction > 0 else colors["amber"]
+    return Text("".join(chars), style=f"bold {color}")
 
 
-def draw_city(data, width, height, tick):
+def draw_city(data, width, height, tick, selected_name=None,
+              day=False, day_tick=0):
     width = max(40, width)
-    height = max(14, height)
+    height = max(8, height)
     apps = data["apps"][:max(3, width // 9)]
+    colors = DAY if day else NIGHT
+    building_bg = colors["building_bg"]
+    selected_bg = colors["selected_bg"]
+    accent = colors["accent"]
+    lit = colors["lit"]
+    teal = colors["teal"]
+    dark_window = colors["dark_window"]
+    gray = colors["gray"]
+    amber = colors["amber"]
+    rose = colors["rose"]
 
-    sky_rows = 3
-    building_rows = max(6, height - sky_rows - 6)
+    sky_rows = 3 if height >= 16 else 1
+    # sky + buildings + street + 2 lanes + 2 label rows must fit
+    building_rows = max(2, height - sky_rows - 5)
     city = Text()
 
-    # sky
+    # sky: stars and moon at night, sun, clouds and a plane in the day
     for row in range(sky_rows):
-        line = ""
-        for col in range(width):
-            if data["weather"] in ("rain", "storm") and (col + tick + row * 3) % 7 == 0:
-                line += "╱"
-            elif (col * 13 + row * 7) % 29 == 0:
-                line += "·"
+        chars = [" "] * width
+        if day:
+            if row != 1:
+                for start in (8, 42, 76):
+                    x = (start + tick // 8) % width
+                    chars[x] = "☁"
+                    chars[(x + 1) % width] = "☁"
+            if row == 0:
+                chars[width - 6] = "☀"
+            if row == 1 or sky_rows == 1:
+                # a plane crosses, then another one later in the day
+                plane_x = (day_tick % 140) - 8
+                for i, char in enumerate("· · ✈"):
+                    if 0 <= plane_x + i < width:
+                        chars[plane_x + i] = char
+        else:
+            for col in range(width):
+                if (col * 13 + row * 7) % 29 == 0:
+                    chars[col] = "·"
+            if row == 0 and data["weather"] == "clear night":
+                chars[width - 6] = "☾"
+        if data["weather"] in ("rain", "storm"):
+            for col in range(width):
+                if (col + tick + row * 3) % 7 == 0:
+                    chars[col] = "╱"
+        for char in chars:
+            if char == "☀":
+                style = f"bold {colors['sun']}"
+            elif char == "✈":
+                style = f"bold {colors['plane']}"
+            elif char == "☁":
+                style = colors["cloud"]
             else:
-                line += " "
-        if row == 0 and data["weather"] == "clear night":
-            line = line[:width - 6] + "☾" + line[width - 5:]
-        city.append(line + "\n", style=GRAY)
+                style = gray
+            city.append(char, style=style)
+        city.append("\n")
 
     if not apps:
-        city.append("No apps found yet...\n", style=GRAY)
+        city.append("No apps found yet...\n", style=gray)
         return city
 
     biggest = max(app["memory"] for app in apps)
@@ -294,76 +349,86 @@ def draw_city(data, width, height, tick):
         # square root so the small buildings do not disappear
         # leave one row of headroom for a crane
         ratio = math.sqrt(app["memory"] / biggest)
-        heights.append(max(3, round(3 + ratio * (building_rows - 4))))
+        if building_rows >= 6:
+            heights.append(max(3, round(3 + ratio * (building_rows - 4))))
+        else:
+            heights.append(max(2, round(2 + ratio * (building_rows - 2))))
 
     # buildings, top row first
     for level in range(building_rows, 0, -1):
         for i, app in enumerate(apps):
             state = app.get("state", "normal")
+            bg = selected_bg if app["name"] == selected_name else building_bg
             if i > 0:
                 city.append("  ")
             if state == "construction" and level == heights[i] + 1:
-                city.append("  ╥━━━ ", style=AMBER)
+                city.append("  ╥━━━ ", style=amber)
             elif level > heights[i]:
                 city.append(" " * 7)
             elif level == heights[i]:
                 if state == "outage":
-                    city.append("┌─╳─╳─┐", style=f"{ROSE} on {BUILDING_BG}")
+                    city.append("┌─╳─╳─┐", style=f"{rose} on {bg}")
                 elif state == "construction":
-                    city.append("╬╬╬╬╬╬╬", style=f"{AMBER} on {BUILDING_BG}")
+                    city.append("╬╬╬╬╬╬╬", style=f"{amber} on {bg}")
                 else:
-                    city.append("┌─────┐", style=f"{TEAL} on {BUILDING_BG}")
+                    city.append("┌─────┐", style=f"{teal} on {bg}")
             else:
-                if state == "construction":
-                    wall = AMBER
+                if app["name"] == selected_name:
+                    wall = accent
+                elif state == "construction":
+                    wall = amber
                 elif state == "outage":
-                    wall = GRAY
+                    wall = gray
                 else:
-                    wall = TEAL
-                city.append("│", style=f"{wall} on {BUILDING_BG}")
+                    wall = teal
+                city.append("│", style=f"{wall} on {bg}")
                 lit_chance = min(90, 12 + app["cpu"] / 2)
                 for window in range(3):
                     if window > 0:
-                        city.append(" ", style=f"on {BUILDING_BG}")
+                        city.append(" ", style=f"on {bg}")
                     if state == "outage":
-                        city.append("·", style=f"{DARK_WINDOW} on {BUILDING_BG}")
+                        city.append("·", style=f"{dark_window} on {bg}")
                     elif state == "construction" and (level + window) % 2 == 0:
-                        city.append("╬", style=f"{AMBER} on {BUILDING_BG}")
+                        city.append("╬", style=f"{amber} on {bg}")
                     else:
                         # hash keeps the same windows lit for a few frames
                         roll = hash((app["name"], level, window, tick // 5)) % 100
                         if roll < lit_chance:
-                            city.append("■", style=f"bold {MINT} on {BUILDING_BG}")
+                            city.append("■", style=f"bold {accent} on {bg}")
                         else:
-                            city.append("□", style=f"{DARK_WINDOW} on {BUILDING_BG}")
-                city.append("│", style=f"{wall} on {BUILDING_BG}")
+                            city.append("□", style=f"{dark_window} on {bg}")
+                city.append("│", style=f"{wall} on {bg}")
         city.append("\n")
 
-    # street
-    city.append("━" * width + "\n", style="#155e63")
-    city.append_text(traffic_line(width, data["net_down"], tick, 1))
+    # street, only as wide as the skyline so the cars
+    # drive under the buildings and not off into empty space
+    city_width = len(apps) * 7 + (len(apps) - 1) * 2
+    city.append("━" * city_width + "\n", style=colors["street"])
+    city.append_text(traffic_line(city_width, data["net_down"], tick, 1, colors))
     city.append("\n")
-    city.append_text(traffic_line(width, data["net_up"], tick, -1))
+    city.append_text(traffic_line(city_width, data["net_up"], tick, -1, colors))
     city.append("\n")
 
     for i, app in enumerate(apps):
         if i > 0:
             city.append("  ")
         state = app.get("state", "normal")
-        if state == "construction":
-            style = AMBER
+        if app["name"] == selected_name:
+            style = f"bold {accent}"
+        elif state == "construction":
+            style = amber
         elif state == "outage":
-            style = ROSE
+            style = rose
         else:
-            style = "#c8f7e3"
+            style = colors["label"]
         city.append(app["name"][:7].center(7), style=style)
     city.append("\n")
     for i, app in enumerate(apps):
         if i > 0:
             city.append("  ")
         if app.get("state") == "outage":
-            city.append("outage".center(7), style=ROSE)
+            city.append("outage".center(7), style=rose)
         else:
-            city.append(format_size(app["memory"]).center(7), style=GRAY)
+            city.append(format_size(app["memory"]).center(7), style=gray)
 
     return city

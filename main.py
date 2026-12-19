@@ -10,7 +10,15 @@ from textual.widgets import Button, Digits, Static
 
 import city
 
-VERSION = "0.3.0"
+VERSION = "0.5.1"
+
+
+class CityView(Static):
+    # the skyline itself, so clicking a building can select it
+    def on_click(self, event):
+        x = event.screen_x - self.region.x
+        y = event.screen_y - self.region.y
+        self.app.select_building(x, y)
 
 
 class TerminalCapaCity(App):
@@ -18,7 +26,7 @@ class TerminalCapaCity(App):
     Screen {
         background: #050d14;
         color: #c8f7e3;
-        padding: 1 2;
+        padding: 0 1;
     }
     #title {
         color: #63f2b3;
@@ -29,16 +37,25 @@ class TerminalCapaCity(App):
     }
     #city {
         height: 1fr;
-        margin-top: 1;
+    }
+    #details {
+        height: 4;
+        padding: 0 1;
+        border: solid #134e4a;
+        background: #07141d;
+        color: #c8f7e3;
+    }
+    #details.selected {
+        border: solid #63f2b3;
     }
     #cards {
-        height: 9;
+        height: 7;
     }
     .card {
         width: 1fr;
-        height: 9;
-        margin-right: 2;
-        padding: 1 2;
+        height: 7;
+        margin-right: 1;
+        padding: 0 1;
         border: solid #134e4a;
         background: #07141d;
     }
@@ -65,7 +82,6 @@ class TerminalCapaCity(App):
     }
     #bottom {
         height: 3;
-        margin-top: 1;
     }
     #status {
         width: 1fr;
@@ -83,11 +99,52 @@ class TerminalCapaCity(App):
     #simulate:hover, #simulate:focus {
         background: #0a2a2c;
     }
+    Screen.day {
+        background: #bfe6f5;
+        color: #12303a;
+    }
+    Screen.day #title {
+        color: #0b6e4f;
+    }
+    Screen.day #subtitle {
+        color: #4a6b76;
+    }
+    Screen.day #details, Screen.day .card {
+        background: #e8f7fd;
+        border: solid #7fc4dd;
+        color: #12303a;
+    }
+    Screen.day #details.selected {
+        border: solid #0b9d6c;
+    }
+    Screen.day .card-label {
+        color: #2a7f9e;
+    }
+    Screen.day Digits, Screen.day .unit {
+        color: #0b7a55;
+    }
+    Screen.day .detail {
+        color: #4a6b76;
+    }
+    Screen.day #status {
+        color: #0b7a55;
+    }
+    Screen.day #simulate {
+        background: #e8f7fd;
+        color: #0b6e4f;
+        border: round #38a3c7;
+    }
+    Screen.day #simulate:hover, Screen.day #simulate:focus {
+        background: #d7f0fa;
+    }
     """
 
     BINDINGS = [
         ("q", "quit", "Quit"),
         ("l", "simulate", "Simulate load"),
+        ("left", "select_previous", "Previous building"),
+        ("right", "select_next", "Next building"),
+        ("d", "toggle_day", "Day / night"),
     ]
 
     def __init__(self, simulated=False):
@@ -96,6 +153,11 @@ class TerminalCapaCity(App):
         self.tick = 0
         self.data = None
         self.events = city.CityEvents()
+        self.selected_name = None
+        self.displayed_apps = []
+        self.day_offset = 0
+        self.is_day = False
+        self.day_started_tick = None
 
     def stat_card(self, card_id, label):
         with Vertical(classes="card", id=card_id):
@@ -108,7 +170,8 @@ class TerminalCapaCity(App):
     def compose(self) -> ComposeResult:
         yield Static("TERMINAL capaCITY", id="title")
         yield Static("SYSTEM CITY / LIVE ENVIRONMENT", id="subtitle")
-        yield Static(id="city")
+        yield CityView(id="city")
+        yield Static("Click a building to see the app details.", id="details")
         with Horizontal(id="cards"):
             yield from self.stat_card("cpu-card", "CPU")
             yield from self.stat_card("ram-card", "RAM")
@@ -143,7 +206,27 @@ class TerminalCapaCity(App):
         city_widget = self.query_one("#city", Static)
         width = city_widget.size.width or 90
         height = city_widget.size.height or 24
-        city_widget.update(city.draw_city(data, width, height, self.tick))
+        self.displayed_apps = data["apps"][:max(3, width // 9)]
+
+        # 140 second cycle: 70 seconds of night, 70 seconds of day
+        phase = ((self.tick // 4) + self.day_offset) % 140
+        is_day = phase >= 70
+        if is_day != self.is_day:
+            self.is_day = is_day
+            self.day_started_tick = self.tick if is_day else None
+            self.screen.set_class(is_day, "day")
+        day_tick = 0
+        if is_day and self.day_started_tick is not None:
+            day_tick = self.tick - self.day_started_tick
+
+        city_widget.update(
+            city.draw_city(data, width, height, self.tick,
+                           self.selected_name, day=is_day,
+                           day_tick=day_tick)
+        )
+        details = self.query_one("#details", Static)
+        details.update(self.details_text(data))
+        details.set_class(self.selected_name is not None, "selected")
 
         if self.simulated:
             subtitle = "SYSTEM CITY / SIMULATED LIVE ENVIRONMENT"
@@ -152,6 +235,7 @@ class TerminalCapaCity(App):
             subtitle = "SYSTEM CITY / LIVE ENVIRONMENT"
             status = "● CITY ONLINE"
         subtitle += f"  ·  {data['weather']}  ·  {data['processes']} processes"
+        subtitle += "  ·  ☀ daytime" if self.is_day else "  ·  ☾ night"
         if self.events.last_event:
             status += "   " + self.events.last_event
         self.query_one("#subtitle", Static).update(subtitle)
@@ -173,10 +257,80 @@ class TerminalCapaCity(App):
         net_detail += "  up " + city.format_size(data["net_up"]) + "/s"
         self.query_one("#net-card-detail", Static).update(net_detail)
 
+    def select_building(self, x, y):
+        # buildings are 7 wide with a 2 wide gap, so each one
+        # owns a 9 wide column. Click anywhere in the column.
+        index = x // 9
+        if index < len(self.displayed_apps):
+            self.selected_name = self.displayed_apps[index]["name"]
+            self.update_screen()
+
+    def move_selection(self, step):
+        if not self.displayed_apps:
+            return
+        names = [app["name"] for app in self.displayed_apps]
+        if self.selected_name in names:
+            index = (names.index(self.selected_name) + step) % len(names)
+        else:
+            index = 0 if step > 0 else len(names) - 1
+        self.selected_name = names[index]
+        self.update_screen()
+
+    def action_select_previous(self):
+        self.move_selection(-1)
+
+    def action_select_next(self):
+        self.move_selection(1)
+
+    def details_text(self, data):
+        if not self.selected_name:
+            return "Click a building to see the app details."
+        app = None
+        for item in data["apps"]:
+            if item["name"] == self.selected_name:
+                app = item
+                break
+        if app is None:
+            # it quit and the outage building is gone too
+            self.selected_name = None
+            return "Click a building to see the app details."
+
+        state = app.get("state", "normal")
+        if state == "construction":
+            state_text = "under construction"
+        elif state == "outage":
+            state_text = "power outage"
+        else:
+            state_text = "running"
+
+        share = app["memory"] / data["ram_total"] * 100
+        name = app["name"].replace("[", "(")
+        path = app.get("path", "").replace("[", "(")
+        name_color = "#0b7a55" if self.is_day else "#63f2b3"
+        first = f"[bold {name_color}]{name}[/]  ·  {state_text}"
+        second = (
+            f"Memory {city.format_size(app['memory'])} ({share:.1f}% of RAM)"
+            f"  ·  CPU {app['cpu']:.0f}%"
+            f"  ·  {app.get('processes', 1)} processes"
+        )
+        if path:
+            second += f"  ·  {path}"
+        return first + "\n" + second
+
+    def action_toggle_day(self):
+        # jump the cycle straight to day, or back to night
+        phase = ((self.tick // 4) + self.day_offset) % 140
+        target = 0 if phase >= 70 else 70
+        self.day_offset = (self.day_offset + target - phase) % 140
+        self.update_screen()
+
     def toggle_simulated(self):
         self.simulated = not self.simulated
         self.tick = 0
         self.events = city.CityEvents()  # fresh city, no fake cranes
+        self.selected_name = None
+        self.is_day = False
+        self.day_started_tick = None
         button = self.query_one("#simulate", Button)
         button.label = "Use live data" if self.simulated else "Simulate load"
         self.refresh_data()
@@ -195,6 +349,8 @@ if __name__ == "__main__":
     elif "--help" in sys.argv:
         print("Terminal capaCITY", VERSION)
         print("Usage: terminal-capacity [--demo] [--version]")
-        print("Press l for simulated data, q to quit.")
+        print("Click a building for app details.")
+        print("Press l for simulated data, d for day/night,")
+        print("arrow keys to select a building, q to quit.")
     else:
         TerminalCapaCity(simulated="--demo" in sys.argv).run()
