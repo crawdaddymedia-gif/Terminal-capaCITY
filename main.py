@@ -10,7 +10,7 @@ from textual.widgets import Button, Digits, Static
 
 import city
 
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 
 
 class CityView(Static):
@@ -145,6 +145,7 @@ class TerminalCapaCity(App):
         ("left", "select_previous", "Previous building"),
         ("right", "select_next", "Next building"),
         ("d", "toggle_day", "Day / night"),
+        ("s", "toggle_sort", "Sort memory / CPU"),
     ]
 
     def __init__(self, simulated=False):
@@ -155,6 +156,7 @@ class TerminalCapaCity(App):
         self.events = city.CityEvents()
         self.selected_name = None
         self.displayed_apps = []
+        self.sort_mode = "memory"
         self.day_offset = 0
         self.is_day = False
         self.day_started_tick = None
@@ -206,7 +208,11 @@ class TerminalCapaCity(App):
         city_widget = self.query_one("#city", Static)
         width = city_widget.size.width or 90
         height = city_widget.size.height or 24
-        self.displayed_apps = data["apps"][:max(3, width // 9)]
+        apps = self.sorted_apps(data["apps"])
+        self.displayed_apps = apps[:max(3, width // 9)]
+        # draw_city takes the first buildings, so hand it the sorted list
+        data = dict(data)
+        data["apps"] = self.displayed_apps
 
         # 140 second cycle: 70 seconds of night, 70 seconds of day
         phase = ((self.tick // 4) + self.day_offset) % 140
@@ -236,6 +242,8 @@ class TerminalCapaCity(App):
             status = "● CITY ONLINE"
         subtitle += f"  ·  {data['weather']}  ·  {data['processes']} processes"
         subtitle += "  ·  ☀ daytime" if self.is_day else "  ·  ☾ night"
+        sort_label = "CPU" if self.sort_mode == "cpu" else "memory"
+        subtitle += f"  ·  sorted by {sort_label}"
         if self.events.last_event:
             status += "   " + self.events.last_event
         self.query_one("#subtitle", Static).update(subtitle)
@@ -256,6 +264,14 @@ class TerminalCapaCity(App):
         net_detail = "down " + city.format_size(data["net_down"]) + "/s"
         net_detail += "  up " + city.format_size(data["net_up"]) + "/s"
         self.query_one("#net-card-detail", Static).update(net_detail)
+
+    def sorted_apps(self, apps):
+        # biggest first either way, the other number breaks ties
+        if self.sort_mode == "cpu":
+            return sorted(apps, key=lambda app: (app["cpu"], app["memory"]),
+                          reverse=True)
+        return sorted(apps, key=lambda app: (app["memory"], app["cpu"]),
+                      reverse=True)
 
     def select_building(self, x, y):
         # buildings are 7 wide with a 2 wide gap, so each one
@@ -324,6 +340,10 @@ class TerminalCapaCity(App):
         self.day_offset = (self.day_offset + target - phase) % 140
         self.update_screen()
 
+    def action_toggle_sort(self):
+        self.sort_mode = "cpu" if self.sort_mode == "memory" else "memory"
+        self.update_screen()
+
     def toggle_simulated(self):
         self.simulated = not self.simulated
         self.tick = 0
@@ -350,7 +370,7 @@ if __name__ == "__main__":
         print("Terminal capaCITY", VERSION)
         print("Usage: terminal-capacity [--demo] [--version]")
         print("Click a building for app details.")
-        print("Press l for simulated data, d for day/night,")
+        print("Press l for simulated data, d for day/night, s to sort,")
         print("arrow keys to select a building, q to quit.")
     else:
         TerminalCapaCity(simulated="--demo" in sys.argv).run()

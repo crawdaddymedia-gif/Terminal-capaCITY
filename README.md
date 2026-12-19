@@ -12,6 +12,7 @@ I wanted my computer to look like a little city at night.
 - Click a building to see the app details, arrow keys move between buildings
 - Day and night cycle, 70 seconds each: light blue sky, sun, clouds
   and planes in the day. Press `d` to switch right away
+- Press `s` to sort the skyline by memory or CPU, biggest first
 
 It reads the real computer with psutil, and the Simulate load button
 switches to fake data so I can demo it without opening a bunch of apps.
@@ -47,4 +48,4 @@ The binary is not committed to GitHub, `dist/` is in .gitignore.
 - [x] Step 3: construction cranes for new apps, power outages for apps that quit
 - [x] Step 4: click a building to see the app details
 - [x] Step 5: day and night cycle with a plane
-- [ ] Step 6: sort the skyline by memory or CPU
+- [x] Step 6: sort the skyline by memory or CPU
