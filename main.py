@@ -2,15 +2,16 @@
 # Trying to match my mockup: title, skyline, three stat cards,
 # CITY ONLINE and a Simulate load button.
 
+import subprocess
 import sys
 
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Digits, Static
+from textual.widgets import Button, Digits, Input, Static
 
 import city
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 
 class CityView(Static):
@@ -99,6 +100,20 @@ class TerminalCapaCity(App):
     #simulate:hover, #simulate:focus {
         background: #0a2a2c;
     }
+    #search {
+        display: none;
+        height: 3;
+        border: solid #1f9d8a;
+        background: #07141d;
+        color: #c8f7e3;
+    }
+    #search.visible {
+        display: block;
+    }
+    #keys {
+        height: 1;
+        color: #7d8b96;
+    }
     Screen.day {
         background: #bfe6f5;
         color: #12303a;
@@ -137,6 +152,14 @@ class TerminalCapaCity(App):
     Screen.day #simulate:hover, Screen.day #simulate:focus {
         background: #d7f0fa;
     }
+    Screen.day #search {
+        background: #e8f7fd;
+        border: solid #38a3c7;
+        color: #12303a;
+    }
+    Screen.day #keys {
+        color: #4a6b76;
+    }
     """
 
     BINDINGS = [
@@ -146,6 +169,9 @@ class TerminalCapaCity(App):
         ("right", "select_next", "Next building"),
         ("d", "toggle_day", "Day / night"),
         ("s", "toggle_sort", "Sort memory / CPU"),
+        ("slash", "search", "Search apps"),
+        ("enter", "open_selected", "Open selected app"),
+        ("escape", "close_search", "Close search"),
     ]
 
     def __init__(self, simulated=False):
@@ -160,6 +186,10 @@ class TerminalCapaCity(App):
         self.day_offset = 0
         self.is_day = False
         self.day_started_tick = None
+        self.searching = False
+        self.pinned_name = None
+        self.notice = ""
+        self.notice_until = 0
 
     def stat_card(self, card_id, label):
         with Vertical(classes="card", id=card_id):
@@ -172,6 +202,8 @@ class TerminalCapaCity(App):
     def compose(self) -> ComposeResult:
         yield Static("TERMINAL capaCITY", id="title")
         yield Static("SYSTEM CITY / LIVE ENVIRONMENT", id="subtitle")
+        yield Input(placeholder="Search apps... Enter selects, Esc cancels",
+                    id="search")
         yield CityView(id="city")
         yield Static("Click a building to see the app details.", id="details")
         with Horizontal(id="cards"):
@@ -181,6 +213,11 @@ class TerminalCapaCity(App):
         with Horizontal(id="bottom"):
             yield Static("● CITY ONLINE", id="status")
             yield Button("Simulate load", id="simulate")
+        yield Static(
+            "d day/night · s sort · / search · Enter open app · "
+            "←/→ select · l simulate · q quit",
+            id="keys",
+        )
 
     def on_mount(self):
         self.refresh_data()
@@ -210,6 +247,13 @@ class TerminalCapaCity(App):
         height = city_widget.size.height or 24
         apps = self.sorted_apps(data["apps"])
         self.displayed_apps = apps[:max(3, width // 9)]
+        if self.pinned_name:
+            names = [app["name"] for app in self.displayed_apps]
+            if self.pinned_name not in names:
+                for app in apps:
+                    if app["name"] == self.pinned_name:
+                        self.displayed_apps = self.displayed_apps[:-1] + [app]
+                        break
         # draw_city takes the first buildings, so hand it the sorted list
         data = dict(data)
         data["apps"] = self.displayed_apps
@@ -246,6 +290,8 @@ class TerminalCapaCity(App):
         subtitle += f"  ·  sorted by {sort_label}"
         if self.events.last_event:
             status += "   " + self.events.last_event
+        if self.notice and self.tick < self.notice_until:
+            status += "   " + self.notice
         self.query_one("#subtitle", Static).update(subtitle)
         self.query_one("#status", Static).update(status)
 
@@ -278,17 +324,22 @@ class TerminalCapaCity(App):
         # owns a 9 wide column. Click anywhere in the column.
         index = x // 9
         if index < len(self.displayed_apps):
-            self.selected_name = self.displayed_apps[index]["name"]
+            name = self.displayed_apps[index]["name"]
+            if name != self.pinned_name:
+                self.pinned_name = None
+            self.selected_name = name
             self.update_screen()
 
     def move_selection(self, step):
-        if not self.displayed_apps:
+        if self.searching or not self.displayed_apps:
             return
         names = [app["name"] for app in self.displayed_apps]
         if self.selected_name in names:
             index = (names.index(self.selected_name) + step) % len(names)
         else:
             index = 0 if step > 0 else len(names) - 1
+        if names[index] != self.pinned_name:
+            self.pinned_name = None
         self.selected_name = names[index]
         self.update_screen()
 
@@ -334,6 +385,8 @@ class TerminalCapaCity(App):
         return first + "\n" + second
 
     def action_toggle_day(self):
+        if self.searching:
+            return
         # jump the cycle straight to day, or back to night
         phase = ((self.tick // 4) + self.day_offset) % 140
         target = 0 if phase >= 70 else 70
@@ -341,7 +394,82 @@ class TerminalCapaCity(App):
         self.update_screen()
 
     def action_toggle_sort(self):
+        if self.searching:
+            return
         self.sort_mode = "cpu" if self.sort_mode == "memory" else "memory"
+        self.update_screen()
+
+    def set_notice(self, text):
+        self.notice = text
+        self.notice_until = self.tick + 16  # about 4 seconds
+
+    def action_search(self):
+        if self.searching:
+            return
+        self.searching = True
+        search = self.query_one("#search", Input)
+        search.add_class("visible")
+        search.focus()
+
+    def close_search(self):
+        if not self.searching:
+            return
+        self.searching = False
+        search = self.query_one("#search", Input)
+        search.remove_class("visible")
+        search.value = ""
+        self.set_focus(None)
+        self.update_screen()
+
+    def action_close_search(self):
+        self.close_search()
+
+    def on_input_changed(self, event):
+        if event.input.id != "search" or self.data is None:
+            return
+        query = event.value.strip().lower()
+        if not query:
+            return
+        for app in self.sorted_apps(self.data["apps"]):
+            if query in app["name"].lower():
+                self.selected_name = app["name"]
+                self.pinned_name = app["name"]
+                break
+        self.update_screen()
+
+    def on_input_submitted(self, event):
+        if event.input.id != "search":
+            return
+        if self.selected_name:
+            self.set_notice(f"Selected {self.selected_name}, Enter opens it")
+        self.close_search()
+
+    def action_open_selected(self):
+        if self.searching:
+            return
+        app = None
+        for item in self.displayed_apps:
+            if item["name"] == self.selected_name:
+                app = item
+                break
+        if app is None:
+            self.set_notice("Select a building first, then Enter opens it")
+            self.update_screen()
+            return
+        if self.simulated:
+            self.set_notice(f"Demo mode, would open {app['name']}")
+            self.update_screen()
+            return
+        path = app.get("path", "")
+        if not path:
+            self.set_notice(f"No app path for {app['name']}")
+            self.update_screen()
+            return
+        try:
+            subprocess.Popen(["open", path])
+            self.set_notice(f"Opening {app['name']}...")
+        except OSError:
+            self.set_notice(f"Could not open {app['name']}")
         self.update_screen()
 
     def toggle_simulated(self):
@@ -349,6 +477,8 @@ class TerminalCapaCity(App):
         self.tick = 0
         self.events = city.CityEvents()  # fresh city, no fake cranes
         self.selected_name = None
+        self.pinned_name = None
+        self.notice = ""
         self.is_day = False
         self.day_started_tick = None
         button = self.query_one("#simulate", Button)
@@ -356,6 +486,8 @@ class TerminalCapaCity(App):
         self.refresh_data()
 
     def action_simulate(self):
+        if self.searching:
+            return
         self.toggle_simulated()
 
     def on_button_pressed(self, event):
@@ -370,7 +502,7 @@ if __name__ == "__main__":
         print("Terminal capaCITY", VERSION)
         print("Usage: terminal-capacity [--demo] [--version]")
         print("Click a building for app details.")
-        print("Press l for simulated data, d for day/night, s to sort,")
-        print("arrow keys to select a building, q to quit.")
+        print("Press d for day/night, s to sort, / to search,")
+        print("Enter opens the selected app, q quits.")
     else:
         TerminalCapaCity(simulated="--demo" in sys.argv).run()
