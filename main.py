@@ -4,13 +4,13 @@
 
 import sys
 
-VERSION = "0.2.0"
-
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Digits, Static
 
 import city
+
+VERSION = "0.3.0"
 
 
 class TerminalCapaCity(App):
@@ -95,6 +95,7 @@ class TerminalCapaCity(App):
         self.simulated = simulated
         self.tick = 0
         self.data = None
+        self.events = city.CityEvents()
 
     def stat_card(self, card_id, label):
         with Vertical(classes="card", id=card_id):
@@ -130,6 +131,8 @@ class TerminalCapaCity(App):
             self.data = city.get_fake_data(self.tick)
         else:
             self.data = city.get_live_data()
+        # cranes for new apps, outage buildings for apps that quit
+        self.data["apps"] = self.events.update(self.data["apps"])
         self.update_screen()
 
     def update_screen(self):
@@ -149,6 +152,8 @@ class TerminalCapaCity(App):
             subtitle = "SYSTEM CITY / LIVE ENVIRONMENT"
             status = "● CITY ONLINE"
         subtitle += f"  ·  {data['weather']}  ·  {data['processes']} processes"
+        if self.events.last_event:
+            status += "   " + self.events.last_event
         self.query_one("#subtitle", Static).update(subtitle)
         self.query_one("#status", Static).update(status)
 
@@ -171,6 +176,7 @@ class TerminalCapaCity(App):
     def toggle_simulated(self):
         self.simulated = not self.simulated
         self.tick = 0
+        self.events = city.CityEvents()  # fresh city, no fake cranes
         button = self.query_one("#simulate", Button)
         button.label = "Use live data" if self.simulated else "Simulate load"
         self.refresh_data()

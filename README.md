@@ -7,10 +7,12 @@ I wanted my computer to look like a little city at night.
 - Lit windows mean the app is using CPU
 - The little dashes on the road are network traffic
 - Weather changes with how hard the computer is working
+- A new app gets a construction crane for a few seconds
+- An app that quits becomes a dark power outage building, then disappears
 
-This is step 1, so it is just the main screen for now. It reads the real
-computer with psutil, and the Simulate load button switches to fake data
-so I can demo it without opening a bunch of apps.
+It reads the real computer with psutil, and the Simulate load button
+switches to fake data so I can demo it without opening a bunch of apps.
+In fake mode apps come and go on a loop, so the cranes and outages show up.
 
 ## Run it
 
@@ -39,5 +41,5 @@ The binary is not committed to GitHub, `dist/` is in .gitignore.
 
 - [x] Step 1: city screen that matches the mockup
 - [x] Step 2: package it as a Mac binary
-- [ ] Step 3: construction cranes for new apps, power outages for apps that quit
+- [x] Step 3: construction cranes for new apps, power outages for apps that quit
 - [ ] Step 4: click a building to see the app details

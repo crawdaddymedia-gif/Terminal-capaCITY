@@ -16,6 +16,7 @@ DARK_WINDOW = "#1c4a46"
 GRAY = "#7d8b96"
 BLUE = "#38bdf8"
 AMBER = "#fbbf24"
+ROSE = "#fb7185"
 
 # I have to remember the last readings or I cannot work out
 # cpu percent per app or network speed. First reading is always junk.
@@ -138,12 +139,20 @@ def get_live_data():
 def get_fake_data(tick):
     # fake city for the Simulate load button / screenshots
     # starts close to the mockup: 25% cpu, 48% ram, 17 KB/s network
+    # apps come and go on a 45 second loop so cranes and outages show
+    seconds = tick // 4
+    cycle = seconds % 45
+
     names = [
         ("Browser", 2400, 34), ("Editor", 1500, 20), ("Docker", 1150, 14),
-        ("Photos", 760, 6), ("Music", 620, 8), ("Chat", 540, 5),
-        ("Term", 470, 11), ("Mail", 390, 3), ("Finder", 300, 2),
-        ("Notes", 210, 1),
+        ("Music", 620, 8), ("Term", 470, 11), ("Mail", 390, 3),
+        ("Finder", 300, 2), ("Notes", 210, 1),
     ]
+    if 8 <= cycle < 28:
+        names.append(("Photos", 760, 6))   # shows up, later quits
+    if cycle < 16 or cycle >= 36:
+        names.append(("Chat", 540, 5))     # quits, later comes back
+
     apps = []
     for i, (name, memory_mb, cpu) in enumerate(names):
         wobble = 1 + 0.07 * math.sin(tick / 5 + i)
@@ -152,6 +161,7 @@ def get_fake_data(tick):
             "memory": int(memory_mb * 1024 * 1024 * wobble),
             "cpu": max(0, cpu + 10 * math.sin(tick / 4 + i)),
         })
+    apps.sort(key=lambda app: app["memory"], reverse=True)
 
     cpu = 25 + 18 * math.sin(tick / 8)
     return {
@@ -165,6 +175,74 @@ def get_fake_data(tick):
         "processes": 342,
         "weather": weather_from_cpu(cpu),
     }
+
+
+class CityEvents:
+    # remembers which apps were here last time, so new apps get
+    # a construction crane and apps that quit get a power outage
+    def __init__(self):
+        self.known = {}
+        self.construction = {}   # name -> when the crane goes away
+        self.outages = {}        # name -> (old app, when the building goes away)
+        self.last_event = ""
+        self.event_until = 0
+        self.started = False
+
+    def update(self, apps, now=None):
+        if now is None:
+            now = time.time()
+        current = {app["name"]: app for app in apps}
+
+        if not self.started:
+            # first look at the city, everything here is just normal
+            self.known = current
+            self.started = True
+            return self.display_apps(current, now)
+
+        for name, app in current.items():
+            if name not in self.known and app["memory"] > 50 * 1024 * 1024:
+                self.construction[name] = now + 8
+                self.outages.pop(name, None)
+                self.last_event = f"╬ {name} under construction"
+                self.event_until = now + 10
+
+        for name, app in self.known.items():
+            if name not in current and app["memory"] > 50 * 1024 * 1024:
+                if name not in self.outages:
+                    self.outages[name] = (app, now + 6)
+                    self.construction.pop(name, None)
+                    self.last_event = f"⚡ {name} power outage"
+                    self.event_until = now + 10
+
+        self.known = current
+        return self.display_apps(current, now)
+
+    def display_apps(self, current, now):
+        # clean up anything whose time is up
+        self.construction = {
+            name: until for name, until in self.construction.items()
+            if until > now and name in current
+        }
+        self.outages = {
+            name: (app, until) for name, (app, until) in self.outages.items()
+            if until > now and name not in current
+        }
+        if now > self.event_until:
+            self.last_event = ""
+
+        display = []
+        for app in current.values():
+            copy = dict(app)
+            copy["state"] = "construction" if app["name"] in self.construction else "normal"
+            display.append(copy)
+        for app, until in self.outages.values():
+            copy = dict(app)
+            copy["cpu"] = 0
+            copy["state"] = "outage"
+            display.append(copy)
+
+        display.sort(key=lambda app: app["memory"], reverse=True)
+        return display
 
 
 def traffic_line(width, rate, tick, direction):
@@ -214,31 +292,51 @@ def draw_city(data, width, height, tick):
     heights = []
     for app in apps:
         # square root so the small buildings do not disappear
+        # leave one row of headroom for a crane
         ratio = math.sqrt(app["memory"] / biggest)
-        heights.append(max(3, round(3 + ratio * (building_rows - 3))))
+        heights.append(max(3, round(3 + ratio * (building_rows - 4))))
 
     # buildings, top row first
     for level in range(building_rows, 0, -1):
         for i, app in enumerate(apps):
+            state = app.get("state", "normal")
             if i > 0:
                 city.append("  ")
-            if level > heights[i]:
+            if state == "construction" and level == heights[i] + 1:
+                city.append("  ╥━━━ ", style=AMBER)
+            elif level > heights[i]:
                 city.append(" " * 7)
             elif level == heights[i]:
-                city.append("┌─────┐", style=f"{TEAL} on {BUILDING_BG}")
+                if state == "outage":
+                    city.append("┌─╳─╳─┐", style=f"{ROSE} on {BUILDING_BG}")
+                elif state == "construction":
+                    city.append("╬╬╬╬╬╬╬", style=f"{AMBER} on {BUILDING_BG}")
+                else:
+                    city.append("┌─────┐", style=f"{TEAL} on {BUILDING_BG}")
             else:
-                city.append("│", style=f"{TEAL} on {BUILDING_BG}")
+                if state == "construction":
+                    wall = AMBER
+                elif state == "outage":
+                    wall = GRAY
+                else:
+                    wall = TEAL
+                city.append("│", style=f"{wall} on {BUILDING_BG}")
                 lit_chance = min(90, 12 + app["cpu"] / 2)
                 for window in range(3):
                     if window > 0:
                         city.append(" ", style=f"on {BUILDING_BG}")
-                    # hash keeps the same windows lit for a few frames
-                    roll = hash((app["name"], level, window, tick // 5)) % 100
-                    if roll < lit_chance:
-                        city.append("■", style=f"bold {MINT} on {BUILDING_BG}")
+                    if state == "outage":
+                        city.append("·", style=f"{DARK_WINDOW} on {BUILDING_BG}")
+                    elif state == "construction" and (level + window) % 2 == 0:
+                        city.append("╬", style=f"{AMBER} on {BUILDING_BG}")
                     else:
-                        city.append("□", style=f"{DARK_WINDOW} on {BUILDING_BG}")
-                city.append("│", style=f"{TEAL} on {BUILDING_BG}")
+                        # hash keeps the same windows lit for a few frames
+                        roll = hash((app["name"], level, window, tick // 5)) % 100
+                        if roll < lit_chance:
+                            city.append("■", style=f"bold {MINT} on {BUILDING_BG}")
+                        else:
+                            city.append("□", style=f"{DARK_WINDOW} on {BUILDING_BG}")
+                city.append("│", style=f"{wall} on {BUILDING_BG}")
         city.append("\n")
 
     # street
@@ -251,11 +349,21 @@ def draw_city(data, width, height, tick):
     for i, app in enumerate(apps):
         if i > 0:
             city.append("  ")
-        city.append(app["name"][:7].center(7), style="#c8f7e3")
+        state = app.get("state", "normal")
+        if state == "construction":
+            style = AMBER
+        elif state == "outage":
+            style = ROSE
+        else:
+            style = "#c8f7e3"
+        city.append(app["name"][:7].center(7), style=style)
     city.append("\n")
     for i, app in enumerate(apps):
         if i > 0:
             city.append("  ")
-        city.append(format_size(app["memory"]).center(7), style=GRAY)
+        if app.get("state") == "outage":
+            city.append("outage".center(7), style=ROSE)
+        else:
+            city.append(format_size(app["memory"]).center(7), style=GRAY)
 
     return city
