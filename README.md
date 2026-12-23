@@ -2,6 +2,12 @@
 
 I wanted my computer to look like a little city at night.
 
+[Try the web demo](https://crawdaddymedia-gif.github.io/Terminal-capaCITY/) ·
+[Download the latest Mac binary](https://github.com/crawdaddymedia-gif/Terminal-capaCITY/releases/latest/download/terminal-capacity)
+
+The web demo is simulated data in the browser. The binary reads your
+real Mac. Apple Silicon only.
+
 - Buildings are running apps
 - Taller buildings are using more memory
 - Lit windows mean the app is using CPU
@@ -54,3 +60,4 @@ The binary is not committed to GitHub, `dist/` is in .gitignore.
 - [x] Step 5: day and night cycle with a plane
 - [x] Step 6: sort the skyline by memory or CPU
 - [x] Step 7: search for an app and open it with Enter
+- [x] Step 8: web demo on GitHub Pages

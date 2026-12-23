@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal capaCITY web demo</title>
+<style>
+  :root {
+    --page: #02070c;
+    --bg: #050d14;
+    --panel: #07141d;
+    --text: #c8f7e3;
+    --muted: #7d8b96;
+    --accent: #63f2b3;
+    --teal: #1f9d8a;
+    --border: #134e4a;
+    --building: #0a2a2c;
+    --selected: #11453f;
+    --dark-window: #1c4a46;
+    --lit: #63f2b3;
+    --amber: #fbbf24;
+    --blue: #38bdf8;
+    --rose: #fb7185;
+    --street: #155e63;
+    --cloud: #7d8b96;
+  }
+  body.day {
+    --page: #8fd0ea;
+    --bg: #bfe6f5;
+    --panel: #e8f7fd;
+    --text: #12303a;
+    --muted: #4a6b76;
+    --accent: #0b9d6c;
+    --teal: #2a7f9e;
+    --border: #7fc4dd;
+    --building: #eaf6fb;
+    --selected: #bfe9d8;
+    --dark-window: #b9d9e6;
+    --lit: #f59e0b;
+    --amber: #d97706;
+    --blue: #0369a1;
+    --rose: #e11d48;
+    --street: #7fc4dd;
+    --cloud: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 14px 40px;
+    background: var(--page);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    transition: background .6s ease;
+  }
+  .terminal {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 14px 16px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 24px 70px rgba(0,0,0,.45);
+    transition: background .6s ease, color .6s ease;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(24px, 4vw, 40px);
+    letter-spacing: 1px;
+    color: var(--accent);
+  }
+  .download {
+    color: var(--accent);
+    border: 1px solid var(--teal);
+    border-radius: 6px;
+    padding: 9px 13px;
+    text-decoration: none;
+    background: var(--panel);
+    white-space: nowrap;
+  }
+  .download:hover { border-color: var(--accent); }
+  #subtitle { color: var(--muted); margin: 4px 0 8px; font-size: 14px; }
+  #search {
+    display: none;
+    width: 100%;
+    height: 42px;
+    margin: 6px 0;
+    padding: 0 12px;
+    border: 1px solid var(--teal);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    outline: none;
+  }
+  #search.visible { display: block; }
+  .city { position: relative; overflow: hidden; }
+  .sky { position: relative; height: 66px; }
+  .star { position: absolute; color: var(--muted); font-size: 12px; }
+  body.day .star { display: none; }
+  #moon-sun {
+    position: absolute;
+    right: 42px;
+    top: 2px;
+    font-size: 28px;
+    color: var(--amber);
+  }
+  .cloud {
+    position: absolute;
+    color: var(--cloud);
+    font-size: 24px;
+    letter-spacing: -6px;
+    opacity: 0;
+    transition: opacity .6s ease;
+    white-space: nowrap;
+  }
+  body.day .cloud { opacity: 1; }
+  #plane {
+    position: absolute;
+    top: 30px;
+    left: -8%;
+    color: var(--text);
+    font-weight: bold;
+    opacity: 0;
+    white-space: nowrap;
+  }
+  body.day #plane { opacity: 1; }
+  .buildings {
+    display: flex;
+    align-items: flex-end;
+    gap: 18px;
+    padding: 34px 18px 0;
+    min-height: 330px;
+  }
+  .building {
+    width: 76px;
+    flex: 0 0 76px;
+    cursor: pointer;
+    position: relative;
+  }
+  .crane {
+    position: absolute;
+    top: -30px;
+    left: 2px;
+    color: var(--amber);
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  .building-box {
+    border: 2px solid var(--teal);
+    border-bottom: none;
+    background: var(--building);
+    padding: 12px 10px 8px;
+    position: relative;
+    transition: background .3s ease, border-color .3s ease;
+  }
+  .building.selected .building-box {
+    background: var(--selected);
+    border-color: var(--accent);
+    box-shadow: 0 0 18px rgba(99,242,179,.35);
+  }
+  .building.outage .building-box { border-color: var(--rose); opacity: .75; }
+  .building.construction .building-box { border-color: var(--amber); }
+  .roof {
+    height: 5px;
+    border-top: 2px solid var(--teal);
+    margin: -6px -4px 10px;
+  }
+  .windows {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px 8px;
+  }
+  .window {
+    height: 13px;
+    background: var(--dark-window);
+    color: var(--rose);
+    font-size: 11px;
+    line-height: 13px;
+    text-align: center;
+  }
+  .window.lit {
+    background: var(--lit);
+    box-shadow: 0 0 7px var(--lit);
+  }
+  .street {
+    height: 5px;
+    background: var(--street);
+    margin: 0 6px;
+  }
+  .lane {
+    position: relative;
+    height: 24px;
+    overflow: hidden;
+    margin: 0 6px;
+  }
+  .car {
+    position: absolute;
+    top: 1px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  .lane-down .car { color: var(--blue); }
+  .lane-up .car { color: var(--amber); }
+  .labels {
+    display: flex;
+    gap: 18px;
+    padding: 2px 18px 8px;
+  }
+  .label {
+    width: 76px;
+    flex: 0 0 76px;
+    text-align: center;
+    font-size: 13px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .label .size { display: block; color: var(--muted); font-size: 12px; }
+  .label.selected { color: var(--accent); font-weight: bold; }
+  .label.outage { color: var(--rose); }
+  .details {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    padding: 10px 14px;
+    min-height: 58px;
+    margin-top: 6px;
+  }
+  .details.selected { border-color: var(--accent); }
+  .details .name { color: var(--accent); font-weight: bold; font-size: 18px; }
+  .details .meta { color: var(--muted); margin-top: 3px; font-size: 14px; }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .card {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    padding: 10px 14px;
+  }
+  .card-label { color: var(--teal); font-size: 13px; letter-spacing: 1px; }
+  .card-value { color: var(--accent); font-size: clamp(30px, 5vw, 46px); line-height: 1.1; }
+  .card-value small { font-size: 18px; }
+  .card-detail { color: var(--muted); font-size: 13px; }
+  footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  #status { color: var(--accent); font-weight: bold; }
+  .keys { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .repo-link { color: var(--muted); font-size: 13px; }
+  .repo-link a { color: var(--accent); }
+  @media (max-width: 640px) {
+    .cards { grid-template-columns: 1fr; }
+    .buildings { min-height: 280px; gap: 12px; padding-left: 8px; padding-right: 8px; }
+    .labels { gap: 12px; padding-left: 8px; padding-right: 8px; }
+    .building, .label { width: 64px; flex-basis: 64px; }
+  }
+</style>
+</head>
+<body>
+<main class="terminal">
+  <header>
+    <div>
+      <h1>TERMINAL capaCITY</h1>
+      <div id="subtitle">SYSTEM CITY / WEB DEMO</div>
+    </div>
+    <a class="download" href="https://github.com/crawdaddymedia-gif/Terminal-capaCITY/releases/latest/download/terminal-capacity">Download Mac binary</a>
+  </header>
+
+  <input id="search" type="text" placeholder="Search apps... Enter selects, Esc cancels" autocomplete="off">
+
+  <section class="city" aria-label="Simulated city skyline">
+    <div class="sky">
+      <div id="stars"></div>
+      <div class="cloud" data-offset="4" style="top:0">☁☁</div>
+      <div class="cloud" data-offset="42" style="top:12px">☁☁</div>
+      <div class="cloud" data-offset="76" style="top:2px">☁☁</div>
+      <div id="plane">· · ✈</div>
+      <div id="moon-sun">☾</div>
+    </div>
+    <div class="buildings" id="buildings"></div>
+    <div class="street"></div>
+    <div class="lane lane-down" id="lane-down"></div>
+    <div class="lane lane-up" id="lane-up"></div>
+    <div class="labels" id="labels"></div>
+  </section>
+
+  <section class="details" id="details"></section>
+
+  <section class="cards">
+    <div class="card">
+      <div class="card-label">CPU</div>
+      <div class="card-value"><span id="cpu-value">0</span><small>%</small></div>
+      <div class="card-detail" id="cpu-detail">clear night</div>
+    </div>
+    <div class="card">
+      <div class="card-label">RAM</div>
+      <div class="card-value"><span id="ram-value">0</span><small>%</small></div>
+      <div class="card-detail" id="ram-detail">0 GB / 16 GB</div>
+    </div>
+    <div class="card">
+      <div class="card-label">NET</div>
+      <div class="card-value"><span id="net-value">0</span><small id="net-unit">KB/s</small></div>
+      <div class="card-detail" id="net-detail">down 0 KB/s · up 0 KB/s</div>
+    </div>
+  </section>
+
+  <footer>
+    <div id="status">● WEB DEMO</div>
+    <div class="repo-link">Simulated data in the browser. Real city runs in your terminal:
+      <a href="https://github.com/crawdaddymedia-gif/Terminal-capaCITY">GitHub repo</a>
+    </div>
+  </footer>
+  <div class="keys">d day/night · s sort · / search · Enter open app · ←/→ select · l simulate · q quit</div>
+</main>
+
+<script>
+// Terminal capaCITY web demo. Same city, simulated data, no server.
+const MB = 1024;
+let apps = [
+  { name: "Browser", memory: 2400, cpu: 34, processes: 14, state: "normal" },
+  { name: "Editor", memory: 1500, cpu: 22, processes: 6, state: "normal" },
+  { name: "Photos", memory: 980, cpu: 9, processes: 3, state: "normal" },
+  { name: "Chat", memory: 840, cpu: 12, processes: 4, state: "normal" },
+  { name: "Maps", memory: 720, cpu: 11, processes: 2, state: "normal" },
+  { name: "Music", memory: 620, cpu: 18, processes: 3, state: "normal" },
+  { name: "Mail", memory: 480, cpu: 6, processes: 2, state: "normal" },
+  { name: "Terminal", memory: 360, cpu: 15, processes: 5, state: "normal" },
+  { name: "Notes", memory: 290, cpu: 4, processes: 1, state: "normal" }
+];
+const pool = ["Calendar", "Weather", "Design", "Video", "Code", "News"];
+let tick = 0;
+let sortMode = "memory";
+let selectedName = "Browser";
+let pinnedName = null;
+let searching = false;
+let dayOffset = 0;
+let isDay = false;
+let dayStartedTick = null;
+let notice = "";
+let noticeUntil = 0;
+let lastEvent = "";
+let netDown = 820;
+let netUp = 310;
+let eventCount = 0;
+
+const buildingsEl = document.getElementById("buildings");
+const labelsEl = document.getElementById("labels");
+const detailsEl = document.getElementById("details");
+const subtitleEl = document.getElementById("subtitle");
+const statusEl = document.getElementById("status");
+const searchEl = document.getElementById("search");
+const planeEl = document.getElementById("plane");
+const moonSunEl = document.getElementById("moon-sun");
+
+// stars
+const starsEl = document.getElementById("stars");
+for (let i = 0; i < 42; i++) {
+  const star = document.createElement("span");
+  star.className = "star";
+  star.textContent = "·";
+  star.style.left = ((i * 37) % 100) + "%";
+  star.style.top = ((i * 17) % 54) + "px";
+  starsEl.appendChild(star);
+}
+
+// cars
+function makeCars(laneId, text, count) {
+  const lane = document.getElementById(laneId);
+  const cars = [];
+  for (let i = 0; i < count; i++) {
+    const car = document.createElement("span");
+    car.className = "car";
+    car.textContent = text;
+    lane.appendChild(car);
+    cars.push({ el: car, x: i * 150 + Math.random() * 60 });
+  }
+  return { lane, cars };
+}
+const downLane = makeCars("lane-down", "▬▬▶", 7);
+const upLane = makeCars("lane-up", "◀▬▬", 6);
+
+function formatSize(mb) {
+  if (mb >= MB) return (mb / MB).toFixed(1) + " GB";
+  return Math.round(mb) + " MB";
+}
+function sortedApps() {
+  const copy = apps.slice();
+  if (sortMode === "cpu") {
+    copy.sort((a, b) => (b.cpu - a.cpu) || (b.memory - a.memory));
+  } else {
+    copy.sort((a, b) => (b.memory - a.memory) || (b.cpu - a.cpu));
+  }
+  return copy;
+}
+function displayedApps() {
+  const width = Math.min(window.innerWidth, 1100);
+  const count = Math.max(3, Math.min(9, Math.floor((width - 36) / 94)));
+  const sorted = sortedApps();
+  let shown = sorted.slice(0, count);
+  if (pinnedName && !shown.some(app => app.name === pinnedName)) {
+    const pinned = sorted.find(app => app.name === pinnedName);
+    if (pinned) shown = shown.slice(0, -1).concat(pinned);
+  }
+  return shown;
+}
+function setNotice(text) {
+  notice = text;
+  noticeUntil = tick + 16;
+}
+function weather(cpu) {
+  if (cpu > 78) return "storm";
+  if (cpu > 58) return "rain";
+  if (cpu > 38) return "cloudy";
+  return isDay ? "clear day" : "clear night";
+}
+
+function render() {
+  // 140 second cycle: 70 seconds night, 70 seconds day
+  const phase = (Math.floor(tick / 4) + dayOffset) % 140;
+  const dayNow = phase >= 70;
+  if (dayNow !== isDay) {
+    isDay = dayNow;
+    dayStartedTick = isDay ? tick : null;
+    document.body.classList.toggle("day", isDay);
+    moonSunEl.textContent = isDay ? "☀" : "☾";
+  }
+
+  const shown = displayedApps();
+  const biggest = Math.max(...apps.map(app => app.memory));
+  buildingsEl.innerHTML = shown.map(app => {
+    const height = Math.round(74 + Math.sqrt(app.memory / biggest) * 218);
+    const rows = Math.max(3, Math.floor(height / 36));
+    let windows = "";
+    for (let i = 0; i < rows * 3; i++) {
+      let cls = "window";
+      let text = "";
+      if (app.state === "outage") {
+        text = i % 4 === 0 ? "╳" : "";
+      } else if (((i * 37 + app.name.length * 13 + Math.floor(tick / 4)) % 100) < Math.min(92, app.cpu * 1.7)) {
+        cls += " lit";
+      }
+      windows += `<span class="${cls}">${text}</span>`;
+    }
+    const crane = app.state === "construction" ? `<div class="crane">╥━━━</div>` : "";
+    const selected = app.name === selectedName ? " selected" : "";
+    return `<div class="building ${app.state}${selected}" data-name="${app.name}" title="${app.name}">
+      ${crane}
+      <div class="building-box" style="height:${height}px">
+        <div class="roof"></div>
+        <div class="windows">${windows}</div>
+      </div>
+    </div>`;
+  }).join("");
+
+  labelsEl.innerHTML = shown.map(app => {
+    const selected = app.name === selectedName ? " selected" : "";
+    const sub = app.state === "outage" ? "outage" : formatSize(app.memory);
+    return `<div class="label ${app.state}${selected}">${app.name}<span class="size">${sub}</span></div>`;
+  }).join("");
+
+  const cpuTotal = Math.min(96, Math.round(apps.reduce((sum, app) => sum + app.cpu, 0) / 2.4));
+  const ramUsed = apps.reduce((sum, app) => sum + app.memory, 0);
+  const ramPct = Math.round(ramUsed / (16 * MB) * 100);
+  const w = weather(cpuTotal);
+  const processes = apps.reduce((sum, app) => sum + app.processes, 0);
+  subtitleEl.textContent =
+    `SYSTEM CITY / WEB DEMO · ${w} · ${processes} processes · ` +
+    `${isDay ? "☀ daytime" : "☾ night"} · sorted by ${sortMode === "cpu" ? "CPU" : "memory"}`;
+
+  const selected = apps.find(app => app.name === selectedName);
+  if (selected) {
+    const stateText = selected.state === "construction" ? "under construction"
+      : selected.state === "outage" ? "power outage" : "running";
+    detailsEl.className = "details selected";
+    detailsEl.innerHTML =
+      `<div class="name">${selected.name} · ${stateText}</div>` +
+      `<div class="meta">Memory ${formatSize(selected.memory)} (${(selected.memory / (16 * MB) * 100).toFixed(1)}% of RAM)` +
+      ` · CPU ${Math.round(selected.cpu)}% · ${selected.processes} processes · /Applications/${selected.name}.app</div>`;
+  } else {
+    detailsEl.className = "details";
+    detailsEl.innerHTML = `<div class="meta">Click a building to see the app details.</div>`;
+  }
+
+  document.getElementById("cpu-value").textContent = cpuTotal;
+  document.getElementById("cpu-detail").textContent = w;
+  document.getElementById("ram-value").textContent = ramPct;
+  document.getElementById("ram-detail").textContent = formatSize(ramUsed) + " / 16 GB";
+  const netTotal = netDown + netUp;
+  document.getElementById("net-value").textContent =
+    netTotal >= MB ? (netTotal / MB).toFixed(1) : Math.round(netTotal);
+  document.getElementById("net-unit").textContent = netTotal >= MB ? "MB/s" : "KB/s";
+  document.getElementById("net-detail").textContent =
+    `down ${formatSize(netDown)}/s · up ${formatSize(netUp)}/s`;
+
+  let status = "● WEB DEMO";
+  if (lastEvent) status += "   " + lastEvent;
+  if (notice && tick < noticeUntil) status += "   " + notice;
+  statusEl.textContent = status;
+}
+
+function moveCars() {
+  const width = downLane.lane.clientWidth || 900;
+  const downSpeed = 1.5 + netDown / 260;
+  const upSpeed = 1.2 + netUp / 260;
+  downLane.cars.forEach(car => {
+    car.x += downSpeed;
+    if (car.x > width + 50) car.x = -60;
+    car.el.style.left = car.x + "px";
+  });
+  upLane.cars.forEach(car => {
+    car.x -= upSpeed;
+    if (car.x < -60) car.x = width + 50;
+    car.el.style.left = car.x + "px";
+  });
+  document.querySelectorAll(".cloud").forEach(cloud => {
+    const offset = Number(cloud.dataset.offset);
+    cloud.style.left = (((tick / 10 + offset) % 115) - 8) + "%";
+  });
+  if (isDay && dayStartedTick !== null) {
+    const dayTick = tick - dayStartedTick;
+    planeEl.style.left = (-6 + ((dayTick % 140) / 140) * 112) + "%";
+  }
+}
+
+function drift() {
+  apps.forEach(app => {
+    if (app.state === "outage") { app.cpu = 0; return; }
+    app.cpu = Math.max(1, Math.min(88, app.cpu + (Math.random() * 14 - 7)));
+    app.memory = Math.max(120, app.memory + (Math.random() * 50 - 24));
+  });
+  netDown = Math.max(60, Math.min(2600, netDown + (Math.random() * 700 - 340)));
+  netUp = Math.max(40, Math.min(1500, netUp + (Math.random() * 420 - 200)));
+}
+
+function cityEvent() {
+  eventCount++;
+  if (eventCount % 2 === 1 && pool.length) {
+    const name = pool.shift();
+    apps.push({
+      name,
+      memory: 320 + Math.random() * 700,
+      cpu: 8 + Math.random() * 24,
+      processes: 1 + Math.floor(Math.random() * 4),
+      state: "construction"
+    });
+    lastEvent = `🏗 ${name} under construction`;
+    setTimeout(() => {
+      const app = apps.find(item => item.name === name);
+      if (app && app.state === "construction") app.state = "normal";
+      render();
+    }, 6000);
+  } else {
+    const candidates = apps.filter(app => app.state === "normal" && app.name !== selectedName);
+    if (!candidates.length) return;
+    const app = candidates[Math.floor(Math.random() * candidates.length)];
+    app.state = "outage";
+    app.cpu = 0;
+    lastEvent = `⚡ ${app.name} power outage`;
+    setTimeout(() => {
+      apps = apps.filter(item => item.name !== app.name);
+      pool.push(app.name);
+      render();
+    }, 6000);
+  }
+  render();
+}
+
+buildingsEl.addEventListener("click", event => {
+  const building = event.target.closest(".building");
+  if (!building) return;
+  if (building.dataset.name !== pinnedName) pinnedName = null;
+  selectedName = building.dataset.name;
+  render();
+});
+
+function moveSelection(step) {
+  const shown = displayedApps();
+  const names = shown.map(app => app.name);
+  let index = names.indexOf(selectedName);
+  index = index === -1 ? (step > 0 ? 0 : names.length - 1)
+    : (index + step + names.length) % names.length;
+  if (names[index] !== pinnedName) pinnedName = null;
+  selectedName = names[index];
+  render();
+}
+function toggleDay() {
+  const phase = (Math.floor(tick / 4) + dayOffset) % 140;
+  const target = phase >= 70 ? 0 : 70;
+  dayOffset = (dayOffset + target - phase + 140) % 140;
+  render();
+}
+function openSearch() {
+  searching = true;
+  searchEl.classList.add("visible");
+  searchEl.focus();
+}
+function closeSearch() {
+  searching = false;
+  searchEl.classList.remove("visible");
+  searchEl.value = "";
+  searchEl.blur();
+  render();
+}
+searchEl.addEventListener("input", () => {
+  const query = searchEl.value.trim().toLowerCase();
+  if (!query) return;
+  const match = sortedApps().find(app => app.name.toLowerCase().includes(query));
+  if (match) {
+    selectedName = match.name;
+    pinnedName = match.name;
+  }
+  render();
+});
+searchEl.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    if (selectedName) setNotice(`Selected ${selectedName}, Enter opens it`);
+    closeSearch();
+  } else if (event.key === "Escape") {
+    closeSearch();
+  }
+  event.stopPropagation();
+});
+
+document.addEventListener("keydown", event => {
+  if (searching) return;
+  if (event.key === "/") {
+    event.preventDefault();
+    openSearch();
+  } else if (event.key === "d" || event.key === "D") {
+    toggleDay();
+  } else if (event.key === "s" || event.key === "S") {
+    sortMode = sortMode === "memory" ? "cpu" : "memory";
+    render();
+  } else if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    moveSelection(-1);
+  } else if (event.key === "ArrowRight") {
+    event.preventDefault();
+    moveSelection(1);
+  } else if (event.key === "Enter") {
+    if (selectedName) {
+      setNotice(`Demo mode, would open ${selectedName}. Download the binary to open real apps`);
+    } else {
+      setNotice("Select a building first, then Enter opens it");
+    }
+    render();
+  } else if (event.key === "l" || event.key === "L") {
+    apps.forEach(app => { if (app.state === "normal") app.cpu = Math.min(92, app.cpu + 28); });
+    netDown = 2200;
+    netUp = 1100;
+    setNotice("Simulated load spike");
+    render();
+  } else if (event.key === "q" || event.key === "Q") {
+    setNotice("q quits the terminal version. This demo keeps running");
+    render();
+  }
+});
+
+window.addEventListener("resize", render);
+setInterval(() => { tick++; moveCars(); if (tick % 4 === 0) render(); }, 250);
+setInterval(drift, 1000);
+setInterval(cityEvent, 14000);
+render();
+moveCars();
+</script>
+</body>
+</html>
