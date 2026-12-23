@@ -1,8 +1,9 @@
 # Terminal capaCITY
 
-I wanted my computer to look like a little city at night.
+I wanted my computer resource monitor to look like a little city.
 
-[Try the web demo](https://crawdaddymedia-gif.github.io/Terminal-capaCITY/) ·
+![Terminal capaCITY GIF demo](docs/demo.gif)
+[Try the interactive web demo](https://crawdaddymedia-gif.github.io/Terminal-capaCITY/) ·
 [Download the latest Mac binary](https://github.com/crawdaddymedia-gif/Terminal-capaCITY/releases/latest/download/terminal-capacity)
 
 The web demo is simulated data in the browser. The binary reads your
